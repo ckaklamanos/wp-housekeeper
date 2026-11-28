@@ -30,6 +30,8 @@ class Runner {
 			'dry_run'  => (bool) $dry_run,
 			'source'   => (string) $source,
 			'complete' => false,
+			'error'    => '',
+			'errors'   => 0,
 			'rules'    => array(),
 		);
 		foreach ( $rules as $rule ) {
@@ -56,7 +58,11 @@ class Runner {
 	/**
 	 * Runs the rules in a state until they finish or the time is up.
 	 *
-	 * Rules that are no longer registered are dropped from the state.
+	 * Rules that are no longer registered are dropped from the state. On a
+	 * real (not dry) run the caller must hold the lock: it is refreshed after
+	 * every batch, and the run stops if another process has taken it over. A
+	 * database error stops the run with $state['error'] set and the progress
+	 * kept, so it can be retried.
 	 *
 	 * @param array         $state    State from new_state() or a previous run.
 	 * @param float         $budget   Seconds to run; 0 for no limit.
@@ -80,7 +86,13 @@ class Runner {
 					return $state;
 				}
 
-				$batch = $rule->process( $progress['cursor'], $state['dry_run'] );
+				try {
+					$batch = $rule->process( $progress['cursor'], $state['dry_run'] );
+				} catch ( \RuntimeException $e ) {
+					$state['rules'][ $id ] = $progress;
+					$state['error']        = $id . ': ' . $e->getMessage();
+					return $state;
+				}
 
 				$progress['cursor']   = $batch['cursor'];
 				$progress['done']     = $batch['done'];
@@ -91,12 +103,19 @@ class Runner {
 				if ( $on_batch ) {
 					call_user_func( $on_batch, $rule, $batch, $progress );
 				}
+
+				if ( ! $state['dry_run'] && ! Plugin::refresh_lock() ) {
+					$state['rules'][ $id ] = $progress;
+					$state['error']        = 'lock lost to another run';
+					return $state;
+				}
 			}
 
 			$state['rules'][ $id ] = $progress;
 		}
 
 		$state['complete'] = true;
+		$state['error']    = '';
 		$state['finished'] = time();
 		return $state;
 	}

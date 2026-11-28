@@ -137,8 +137,11 @@ class Usermeta_Values_Rule extends Rule {
 			$params[] = $value;
 		}
 
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where holds placeholders only.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $where holds 1 or 2 placeholders, matched by $params.
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT m.umeta_id, m.user_id FROM {$wpdb->usermeta} m WHERE {$where} AND m.umeta_id > %d ORDER BY m.umeta_id LIMIT %d", array_merge( $params, array( $last_id, $this->batch_size ) ) ) );
+		if ( $wpdb->last_error ) {
+			throw new \RuntimeException( esc_html( $wpdb->last_error ) );
+		}
 
 		$out            = $this->result( null, false );
 		$out['scanned'] = count( $rows );
@@ -158,8 +161,12 @@ class Usermeta_Values_Rule extends Rule {
 		if ( $matches && ! $dry_run ) {
 			$ids = implode( ',', array_map( 'intval', wp_list_pluck( $matches, 'umeta_id' ) ) );
 			// The same key/value condition again: a row whose value changed since it was read stays.
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $ids are integers, $where holds placeholders only.
-			$out['deleted'] = (int) $wpdb->query( $wpdb->prepare( "DELETE m FROM {$wpdb->usermeta} m WHERE m.umeta_id IN ({$ids}) AND {$where}", $params ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- $ids are integers, $where holds the placeholders for $params.
+			$deleted = $wpdb->query( $wpdb->prepare( "DELETE m FROM {$wpdb->usermeta} m WHERE m.umeta_id IN ({$ids}) AND {$where}", $params ) );
+			if ( false === $deleted ) {
+				throw new \RuntimeException( esc_html( $wpdb->last_error ) );
+			}
+			$out['deleted'] = (int) $deleted;
 			$this->flush_user_meta_cache( wp_list_pluck( $matches, 'user_id' ) );
 		}
 

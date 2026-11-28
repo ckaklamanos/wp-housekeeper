@@ -52,7 +52,8 @@ Unlike the defaults above, a missing `rich_editing` row is **not** the same as `
 `user_can_richedit()` then turns the visual editor off for that logged-in user, in every
 `wp_editor()`. Members normally never see one, but plugins can show them a classic editor on
 the front end (forums, course submissions, support tickets). Only switch this on if nothing on
-the site does.
+the site does. Also note: if a member is later promoted to a role that writes content, their
+visual editor stays off until their profile is saved once (saving it writes `true` back).
 
 ### `yoast-profile-updated` (off by default)
 
@@ -62,21 +63,28 @@ or authors set to noindex).
 
 ## How it runs
 
+- **Nothing happens until you save the settings once.** After activation, scheduled runs and
+  "Run now" delete nothing until the settings on Tools → Housekeeper have been saved, so a fresh
+  install never cleans up before someone has reviewed the rules and member roles. (An explicit
+  `wp housekeeper run` is not held back.)
 - **Daily, by WP-Cron.** Each run works for up to 20 seconds in batches; if work remains, it
   schedules a follow-up run a minute later until done. The first run on a big table can take a
   few dozen follow-ups; after that a daily run takes seconds.
 - **Safe deletes.** Rows are read in primary-key order and deleted by ID, and only if the value
   is unchanged since it was read. Deletes use plain SQL (MySQL 5.7+, MariaDB), so
   `delete_user_meta` hooks don't fire; each affected user's meta cache is cleared.
-- **One run at a time**, enforced by a lock in the options table.
+- **One run at a time**, enforced by a lock in the options table. The running process refreshes
+  it as it goes; a lock not refreshed for 15 minutes (e.g. after a fatal error) is taken over.
+- **Database errors stop the run** with the progress kept; the follow-up run retries, up to five
+  times, then the next daily run starts afresh. Nothing is deleted on a failed query.
 - **Single-site only.** Multisite shares user tables between sites and isn't supported yet; the
   plugin refuses to activate there.
 
 ## Tools → Housekeeper
 
 Switch rules on and off, choose the member roles, preview what each rule would remove now
-(nothing is deleted), see the last run, or run now. The preview stops after 25 seconds on very large tables; use WP-CLI for full
-counts.
+(nothing is deleted), see the last run, or run now. The preview stops after 15 seconds on very
+large tables; use WP-CLI for full counts.
 
 ## WP-CLI
 

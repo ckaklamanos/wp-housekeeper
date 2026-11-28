@@ -20,7 +20,7 @@ class Admin {
 	/**
 	 * Seconds the preview may take in the browser; larger sites should use WP-CLI.
 	 */
-	const PREVIEW_BUDGET = 25;
+	const PREVIEW_BUDGET = 15;
 
 	/**
 	 * Hooks.
@@ -77,21 +77,14 @@ class Admin {
 	 */
 	public static function review_notice() {
 		$screen = get_current_screen();
-		if ( ! $screen || 'plugins' !== $screen->id || ! current_user_can( 'manage_options' ) || false !== get_option( Rules::SETTINGS_OPTION ) ) {
+		if ( ! $screen || 'plugins' !== $screen->id || ! current_user_can( 'manage_options' ) || Plugin::is_configured() ) {
 			return;
 		}
-		$next = wp_next_scheduled( Plugin::DAILY_HOOK );
 		printf(
 			'<div class="notice notice-info"><p>%s <a href="%s">%s</a></p></div>',
-			esc_html(
-				sprintf(
-					/* translators: %s: date and time of the first run */
-					__( 'WP Housekeeper runs once a day, first at %s.', 'wp-housekeeper' ),
-					$next ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $next ) : '—'
-				)
-			),
+			esc_html__( 'WP Housekeeper deletes nothing until you have reviewed and saved its settings.', 'wp-housekeeper' ),
 			esc_url( self::url() ),
-			esc_html__( 'Review the rules and preview what they would remove.', 'wp-housekeeper' )
+			esc_html__( 'Review the rules and member roles, and preview what they would remove.', 'wp-housekeeper' )
 		);
 	}
 
@@ -121,15 +114,17 @@ class Admin {
 	 */
 	public static function handle_save() {
 		self::verify( 'wp_housekeeper_save' );
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- keys compared against registered IDs only.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Missing -- nonce checked in verify(); only the keys are used, compared with registered rule IDs.
 		$posted  = isset( $_POST['rules'] ) ? (array) wp_unslash( $_POST['rules'] ) : array();
 		$enabled = array();
 		foreach ( Rules::all() as $id => $rule ) {
-			$enabled[ $id ] = isset( $posted[ $id ] );
+			if ( $rule->is_available() ) { // Unavailable rules have a disabled checkbox: keep their setting.
+				$enabled[ $id ] = isset( $posted[ $id ] );
+			}
 		}
 		Rules::save_enabled( $enabled );
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- role names are checked against registered roles.
-		$roles = isset( $_POST['member_roles'] ) ? array_map( 'sanitize_key', (array) wp_unslash( $_POST['member_roles'] ) ) : array();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- nonce checked in verify(); role names are then checked against registered roles.
+		$roles = isset( $_POST['member_roles'] ) ? array_map( 'sanitize_text_field', (array) wp_unslash( $_POST['member_roles'] ) ) : array();
 		Rules::save_member_roles( $roles );
 		wp_safe_redirect( self::url( array( 'message' => 'saved' ) ) );
 		exit;
@@ -158,8 +153,12 @@ class Admin {
 	public static function handle_run() {
 		self::verify( 'wp_housekeeper_run' );
 		$state = Plugin::scheduled_run( 'admin' );
-		if ( null === $state ) {
+		if ( false === $state ) {
+			$message = 'configure';
+		} elseif ( null === $state ) {
 			$message = 'locked';
+		} elseif ( ! empty( $state['error'] ) ) {
+			$message = 'error';
 		} else {
 			$message = $state['complete'] ? 'ran' : 'continuing';
 		}
@@ -176,6 +175,8 @@ class Admin {
 			return;
 		}
 
+		Plugin::ensure_scheduled();
+
 		$rules    = Rules::all();
 		$preview  = get_option( self::PREVIEW_OPTION );
 		$last     = get_option( Plugin::LAST_RUN_OPTION );
@@ -187,6 +188,8 @@ class Admin {
 			'ran'        => __( 'Cleanup finished.', 'wp-housekeeper' ),
 			'continuing' => __( 'Cleanup started. It continues in the background, a batch every minute, until done.', 'wp-housekeeper' ),
 			'locked'     => __( 'A cleanup is already running. Try again in a minute.', 'wp-housekeeper' ),
+			'configure'  => __( 'Save the settings once before running: nothing is deleted until then.', 'wp-housekeeper' ),
+			'error'      => __( 'The cleanup hit a database error and stopped. It retries in a minute; rows deleted so far stay deleted.', 'wp-housekeeper' ),
 		);
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only.
 		$message = isset( $_GET['message'] ) ? sanitize_key( $_GET['message'] ) : '';
@@ -195,7 +198,11 @@ class Admin {
 			<h1><?php esc_html_e( 'Housekeeper', 'wp-housekeeper' ); ?></h1>
 
 			<?php if ( isset( $messages[ $message ] ) ) : ?>
-				<div class="notice notice-<?php echo 'locked' === $message ? 'warning' : 'success'; ?> is-dismissible"><p><?php echo esc_html( $messages[ $message ] ); ?></p></div>
+				<div class="notice notice-<?php echo in_array( $message, array( 'locked', 'configure', 'error' ), true ) ? 'warning' : 'success'; ?> is-dismissible"><p><?php echo esc_html( $messages[ $message ] ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( ! Plugin::is_configured() ) : ?>
+				<div class="notice notice-info inline"><p><strong><?php esc_html_e( 'Nothing is deleted until you save these settings once.', 'wp-housekeeper' ); ?></strong> <?php esc_html_e( 'Check the rules and member roles, use Preview to see what each rule would remove, then Save.', 'wp-housekeeper' ); ?></p></div>
 			<?php endif; ?>
 
 			<p><?php esc_html_e( 'Removes database rows that only repeat WordPress defaults or can never be used again. Each rule says what it removes and why that is safe. Take a backup before the first run on a large site.', 'wp-housekeeper' ); ?></p>

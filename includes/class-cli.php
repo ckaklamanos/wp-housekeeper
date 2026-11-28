@@ -76,7 +76,7 @@ class CLI {
 				}
 			);
 
-			if ( ! $dry_run ) {
+			if ( ! $dry_run && $state['complete'] ) {
 				Plugin::save_last_run( $state );
 				// A full run of the switched-on rules replaces any unfinished scheduled run.
 				if ( ! isset( $assoc_args['rule'] ) ) {
@@ -100,6 +100,9 @@ class CLI {
 			);
 		}
 		Utils\format_items( 'table', $items, array( 'rule', 'read', 'matched', 'deleted' ) );
+		if ( ! $state['complete'] ) {
+			WP_CLI::error( 'Run stopped: ' . $state['error'] . '. Rows deleted so far stay deleted; run again to continue.' );
+		}
 		WP_CLI::success( sprintf( '%s in %ds.', $dry_run ? 'Dry run done, nothing deleted' : 'Done', time() - $state['started'] ) );
 	}
 
@@ -135,6 +138,7 @@ class CLI {
 
 		if ( 'table' === $assoc_args['format'] ) {
 			WP_CLI::log( 'Member roles: ' . ( implode( ', ', Rules::member_roles() ) ?: '(none)' ) );
+			WP_CLI::log( 'Settings saved: ' . ( Plugin::is_configured() ? 'yes' : 'no (scheduled runs and "Run now" delete nothing until they are saved)' ) );
 			$next = wp_next_scheduled( Plugin::DAILY_HOOK );
 			WP_CLI::log( 'Next scheduled run: ' . ( $next ? gmdate( 'Y-m-d H:i:s', $next ) . ' UTC' : 'not scheduled' ) );
 			WP_CLI::log( 'Run in progress: ' . ( is_array( get_option( Plugin::STATE_OPTION ) ) ? 'yes' : 'no' ) );

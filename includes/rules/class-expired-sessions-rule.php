@@ -42,6 +42,9 @@ class Expired_Sessions_Rule extends Rule {
 		$now     = time();
 
 		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT umeta_id, user_id, meta_value FROM {$wpdb->usermeta} WHERE meta_key = 'session_tokens' AND umeta_id > %d ORDER BY umeta_id LIMIT %d", $last_id, $this->batch_size ) );
+		if ( $wpdb->last_error ) {
+			throw new \RuntimeException( esc_html( $wpdb->last_error ) );
+		}
 
 		$out            = $this->result( $last_id, count( $rows ) < $this->batch_size );
 		$out['scanned'] = count( $rows );
@@ -59,7 +62,11 @@ class Expired_Sessions_Rule extends Rule {
 				continue;
 			}
 
-			$deleted = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE umeta_id = %d AND meta_key = 'session_tokens' AND meta_value = CAST(%s AS BINARY)", $row->umeta_id, $row->meta_value ) );
+			$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->usermeta} WHERE umeta_id = %d AND meta_key = 'session_tokens' AND meta_value = CAST(%s AS BINARY)", $row->umeta_id, $row->meta_value ) );
+			if ( false === $deleted ) {
+				$this->flush_user_meta_cache( $flush );
+				throw new \RuntimeException( esc_html( $wpdb->last_error ) );
+			}
 			if ( $deleted ) {
 				$out['deleted'] += $deleted;
 				$flush[]         = $row->user_id;
