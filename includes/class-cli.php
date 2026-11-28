@@ -134,6 +134,7 @@ class CLI {
 		Utils\format_items( $assoc_args['format'], $items, array( 'rule', 'enabled', 'available', 'last_deleted', 'label' ) );
 
 		if ( 'table' === $assoc_args['format'] ) {
+			WP_CLI::log( 'Member roles: ' . ( implode( ', ', Rules::member_roles() ) ?: '(none)' ) );
 			$next = wp_next_scheduled( Plugin::DAILY_HOOK );
 			WP_CLI::log( 'Next scheduled run: ' . ( $next ? gmdate( 'Y-m-d H:i:s', $next ) . ' UTC' : 'not scheduled' ) );
 			WP_CLI::log( 'Run in progress: ' . ( is_array( get_option( Plugin::STATE_OPTION ) ) ? 'yes' : 'no' ) );
@@ -141,6 +142,40 @@ class CLI {
 				WP_CLI::log( sprintf( 'Last run: finished %s UTC (%s).', gmdate( 'Y-m-d H:i:s', $last['finished'] ), $last['source'] ) );
 			}
 		}
+	}
+
+	/**
+	 * Shows or sets the member roles used by the member-only rules.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--set=<roles>]
+	 * : Comma-separated role names, e.g. --set=subscriber,student
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp housekeeper roles
+	 *     wp housekeeper roles --set=subscriber,customer
+	 *
+	 * @param array $args       Positional args.
+	 * @param array $assoc_args Options.
+	 */
+	public function roles( $args, $assoc_args ) {
+		$this->no_multisite();
+		if ( isset( $assoc_args['set'] ) ) {
+			$roles   = array_filter( array_map( 'trim', explode( ',', $assoc_args['set'] ) ) );
+			$unknown = array_filter(
+				$roles,
+				function ( $role ) {
+					return ! wp_roles()->is_role( $role );
+				}
+			);
+			if ( $unknown ) {
+				WP_CLI::error( 'Unknown role(s): ' . implode( ', ', $unknown ) . '. Registered: ' . implode( ', ', array_keys( wp_roles()->get_names() ) ) );
+			}
+			Rules::save_member_roles( $roles );
+		}
+		WP_CLI::log( 'Member roles: ' . ( implode( ', ', Rules::member_roles() ) ?: '(none)' ) );
 	}
 
 	/**

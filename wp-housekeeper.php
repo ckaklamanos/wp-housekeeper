@@ -3,7 +3,7 @@
  * Plugin Name:       WP Housekeeper
  * Plugin URI:        https://github.com/ckaklamanos/wp-housekeeper
  * Description:       Keeps the database tidy on a schedule: removes user meta rows that only repeat WordPress defaults and login sessions that have all expired. Every rule can be previewed and switched off.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Haris Kaklamanos
@@ -19,7 +19,7 @@ namespace WP_Housekeeper;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const FILE    = __FILE__;
 
 require_once __DIR__ . '/includes/class-rule.php';
