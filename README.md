@@ -11,16 +11,16 @@ Every rule says what it removes and why that is safe, can be previewed, and can 
 
 | Rule | Default | Removes |
 |---|---|---|
-| `user-default-values` | on | For subscriber-level users: profile settings whose value is exactly what WordPress uses when the row is missing. |
+| `user-default-values` | on | For members: profile settings whose value is exactly what WordPress uses when the row is missing. |
 | `expired-sessions` | on | `session_tokens` rows in which **every** login session has expired. |
-| `rich-editing-non-editors` | off | `rich_editing = "true"` for subscriber-level users. Read the warning below. |
+| `rich-editing-members` | off | `rich_editing = "true"` for members. Read the warning below. |
 | `yoast-profile-updated` | off | Yoast SEO's `_yoast_wpseo_profile_updated`. Offered only while the Yoast author sitemap is off. |
 
-**Subscriber-level** means user level 0 **and** no `edit_posts` capability. Both are checked: the
-capability catches custom roles that can edit but have no level (e.g. LMS instructors), the level
-catches back-office roles that can't edit posts but do work in wp-admin (e.g. membership-plugin
-support staff). Staff rows are never touched, because some plugins read these settings on admin
-screens with their own idea of the default.
+**Members** are users whose roles are **all** ticked under *Member roles* on Tools → Housekeeper
+(default: Subscriber; tick e.g. Student or Customer if your site uses them). A user with any
+other role, or no role, is skipped. Keep staff roles (anyone who works in wp-admin) unticked:
+some plugins read these settings on admin screens with their own idea of the default, so staff
+rows are left alone.
 
 ### `user-default-values`
 
@@ -46,11 +46,11 @@ WordPress only prunes a user's expired sessions when that user logs in again. A 
 only when it unserializes to an array and every session in it has expired. Rows with any valid
 session stay whole, so nobody is logged out.
 
-### `rich-editing-non-editors` (off by default)
+### `rich-editing-members` (off by default)
 
 Unlike the defaults above, a missing `rich_editing` row is **not** the same as `true`:
 `user_can_richedit()` then turns the visual editor off for that logged-in user, in every
-`wp_editor()`. Subscribers normally never see one, but plugins can show them a classic editor on
+`wp_editor()`. Members normally never see one, but plugins can show them a classic editor on
 the front end (forums, course submissions, support tickets). Only switch this on if nothing on
 the site does.
 
@@ -74,8 +74,8 @@ or authors set to noindex).
 
 ## Tools → Housekeeper
 
-Switch rules on and off, preview what each would remove now (nothing is deleted), see the last
-run, or run now. The preview stops after 25 seconds on very large tables; use WP-CLI for full
+Switch rules on and off, choose the member roles, preview what each rule would remove now
+(nothing is deleted), see the last run, or run now. The preview stops after 25 seconds on very large tables; use WP-CLI for full
 counts.
 
 ## WP-CLI
@@ -85,7 +85,8 @@ wp housekeeper status
 wp housekeeper run --dry-run
 wp housekeeper run
 wp housekeeper run --rule=expired-sessions
-wp housekeeper enable rich-editing-non-editors
+wp housekeeper roles --set=subscriber,student
+wp housekeeper enable rich-editing-members
 wp housekeeper disable yoast-profile-updated
 ```
 
@@ -113,8 +114,9 @@ add_filter( 'wp_housekeeper_rules', function ( $rules ) {
 } );
 ```
 
-Custom rules are off until switched on. Add `'non_editors_only' => true` to limit a rule to
-subscriber-level users. Write your own rule by extending `WP_Housekeeper\Rule`.
+Custom rules are off until switched on. Add `'members_only' => true` to limit a rule to members.
+The member roles can also be set in code with the `wp_housekeeper_member_roles` filter. Write
+your own rule by extending `WP_Housekeeper\Rule`.
 
 ## Before the first run
 

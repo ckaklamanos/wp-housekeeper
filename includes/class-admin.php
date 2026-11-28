@@ -128,6 +128,9 @@ class Admin {
 			$enabled[ $id ] = isset( $posted[ $id ] );
 		}
 		Rules::save_enabled( $enabled );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- role names are checked against registered roles.
+		$roles = isset( $_POST['member_roles'] ) ? array_map( 'sanitize_key', (array) wp_unslash( $_POST['member_roles'] ) ) : array();
+		Rules::save_member_roles( $roles );
 		wp_safe_redirect( self::url( array( 'message' => 'saved' ) ) );
 		exit;
 	}
@@ -243,7 +246,25 @@ class Admin {
 					<?php endforeach; ?>
 					</tbody>
 				</table>
-				<?php submit_button( __( 'Save rules', 'wp-housekeeper' ) ); ?>
+
+				<h2><?php esc_html_e( 'Member roles', 'wp-housekeeper' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'The user-settings and visual-editor rules only touch users whose roles are all ticked here. Leave staff roles (anyone who works in wp-admin) unticked: some plugins read these settings on admin screens with their own idea of the default.', 'wp-housekeeper' ); ?></p>
+				<fieldset style="margin-top:.5em">
+					<?php
+					$member_roles = Rules::member_roles();
+					$counts       = count_users();
+					foreach ( wp_roles()->get_names() as $role => $name ) :
+						$users = isset( $counts['avail_roles'][ $role ] ) ? (int) $counts['avail_roles'][ $role ] : 0;
+						?>
+						<label style="display:inline-block;margin:0 1.5em .5em 0">
+							<input type="checkbox" name="member_roles[]" value="<?php echo esc_attr( $role ); ?>" <?php checked( in_array( $role, $member_roles, true ) ); ?>>
+							<?php echo esc_html( translate_user_role( $name ) ); ?>
+							<span class="description">(<?php echo esc_html( number_format_i18n( $users ) ); ?>)</span>
+						</label>
+					<?php endforeach; ?>
+				</fieldset>
+
+				<?php submit_button( __( 'Save', 'wp-housekeeper' ) ); ?>
 			</form>
 
 			<p>
@@ -285,7 +306,7 @@ class Admin {
 					<?php submit_button( __( 'Run now', 'wp-housekeeper' ), 'primary', 'submit', false ); ?>
 				</form>
 			</div>
-			<p class="description"><?php esc_html_e( '"Run now" applies the switched-on rules. Save your changes to the rules first.', 'wp-housekeeper' ); ?></p>
+			<p class="description"><?php esc_html_e( '"Run now" applies the switched-on rules. Save your changes first.', 'wp-housekeeper' ); ?></p>
 		</div>
 		<?php
 	}

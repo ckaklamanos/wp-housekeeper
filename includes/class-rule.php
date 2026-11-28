@@ -93,39 +93,57 @@ abstract class Rule {
 	abstract public function process( $cursor, $dry_run );
 
 	/**
-	 * Per-request memo: user ID => true if the user is subscriber-level.
+	 * Per-request memo: user ID => true if every role of the user is a member role.
 	 *
 	 * @var bool[]
 	 */
-	private static $non_editor = array();
+	private static $is_member = array();
 
 	/**
-	 * Returns the IDs of subscriber-level users: user level 0 AND no edit_posts.
+	 * Member roles the memo was built for; the memo resets when they change.
 	 *
-	 * Both are required. The capability check catches custom roles that can
-	 * edit posts but carry no level (e.g. LMS instructors); the level check
-	 * catches back-office roles that can't edit posts but do work in wp-admin
-	 * (e.g. membership-plugin support staff, who have a higher level).
+	 * @var string
+	 */
+	private static $memo_roles = '';
+
+	/**
+	 * Returns the IDs of users whose roles are all member roles (Rules::member_roles()).
 	 *
-	 * Users are loaded once, then released from the object cache so long runs
-	 * keep a flat memory profile. Answers are remembered for the request.
+	 * Roles are read straight from each user's capabilities row (one query per
+	 * batch, no full user objects). A user with no role, or with any role that
+	 * isn't a member role, is left out. Answers are remembered for the request.
 	 *
 	 * @param int[] $user_ids User IDs.
 	 * @return int[] Subset of $user_ids.
 	 */
-	protected function non_editors( array $user_ids ) {
+	protected function members( array $user_ids ) {
 		global $wpdb;
 
-		$user_ids  = array_unique( array_map( 'intval', $user_ids ) );
-		$unknown   = array_values( array_diff( $user_ids, array_keys( self::$non_editor ) ) );
-		$level_key = $wpdb->get_blog_prefix() . 'user_level';
+		$member_roles = Rules::member_roles();
+		if ( implode( ',', $member_roles ) !== self::$memo_roles ) {
+			self::$is_member  = array();
+			self::$memo_roles = implode( ',', $member_roles );
+		}
+
+		$user_ids = array_unique( array_map( 'intval', $user_ids ) );
+		$unknown  = array_values( array_diff( $user_ids, array_keys( self::$is_member ) ) );
 
 		if ( $unknown ) {
-			cache_users( $unknown );
+			$allowed = array_flip( $member_roles );
+			$caps    = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT user_id, meta_value FROM {$wpdb->usermeta} WHERE meta_key = %s AND user_id IN (" . implode( ',', $unknown ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
+					$wpdb->get_blog_prefix() . 'capabilities'
+				)
+			);
 			foreach ( $unknown as $user_id ) {
-				self::$non_editor[ $user_id ] = '0' === (string) get_user_meta( $user_id, $level_key, true ) && ! user_can( $user_id, 'edit_posts' );
-				wp_cache_delete( $user_id, 'users' );
-				wp_cache_delete( $user_id, 'user_meta' );
+				self::$is_member[ $user_id ] = false;
+			}
+			foreach ( $caps as $row ) {
+				$roles = self::roles_from_caps( $row->meta_value );
+				if ( $roles && ! array_diff_key( array_flip( $roles ), $allowed ) ) {
+					self::$is_member[ (int) $row->user_id ] = true;
+				}
 			}
 		}
 
@@ -133,10 +151,38 @@ abstract class Rule {
 			array_filter(
 				$user_ids,
 				function ( $user_id ) {
-					return self::$non_editor[ $user_id ];
+					return self::$is_member[ $user_id ];
 				}
 			)
 		);
+	}
+
+	/**
+	 * Role names in a stored capabilities value (only registered roles count).
+	 *
+	 * Users can also have single capabilities granted outside their roles;
+	 * those are ignored here, but a user who has one usually also has a role
+	 * that isn't a member role.
+	 *
+	 * @param string $value Raw meta_value of {prefix}capabilities.
+	 * @return string[]
+	 */
+	public static function roles_from_caps( $value ) {
+		if ( ! is_serialized( $value ) ) {
+			return array();
+		}
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged
+		$caps = @unserialize( $value, array( 'allowed_classes' => false ) );
+		if ( ! is_array( $caps ) ) {
+			return array();
+		}
+		$roles = array();
+		foreach ( $caps as $name => $granted ) {
+			if ( $granted && wp_roles()->is_role( $name ) ) {
+				$roles[] = (string) $name;
+			}
+		}
+		return $roles;
 	}
 
 	/**

@@ -69,20 +69,20 @@ class Rules {
 				array(
 					'id'              => 'user-default-values',
 					'label'            => __( 'User settings that equal the WordPress default', 'wp-housekeeper' ),
-					'description'      => __( 'For subscriber-level users (user level 0 and no edit_posts capability: subscribers, customers, members), removes per-user rows whose value is exactly what WordPress uses when the row is missing: code editor highlighting on, comment shortcuts off, default admin colour scheme, site language, empty biography, and so on. Staff rows are left alone, because some plugins read these settings on admin screens with their own idea of the default. WordPress writes the rows again when a profile is saved.', 'wp-housekeeper' ),
+					'description'      => __( 'For users whose roles are all member roles (see below), removes per-user rows whose value is exactly what WordPress uses when the row is missing: code editor highlighting on, comment shortcuts off, default admin colour scheme, site language, empty biography, and so on. Staff rows are left alone, because some plugins read these settings on admin screens with their own idea of the default. WordPress writes the rows again when a profile is saved.', 'wp-housekeeper' ),
 					'pairs'            => self::default_value_pairs(),
-					'non_editors_only' => true,
+					'members_only'     => true,
 					'default_enabled'  => true,
 				)
 			),
 			new Expired_Sessions_Rule(),
 			new Usermeta_Values_Rule(
 				array(
-					'id'               => 'rich-editing-non-editors',
-					'label'            => __( 'Visual editor setting of subscriber-level users', 'wp-housekeeper' ),
-					'description'      => __( 'Removes rich_editing = "true" for subscriber-level users (user level 0 and no edit_posts capability). Unlike the defaults above, a missing row is not the same as "true": WordPress then turns the visual editor off for that user. Only enable this if no plugin shows these users a classic editor on the front end (forums, course submissions, etc.).', 'wp-housekeeper' ),
+					'id'               => 'rich-editing-members',
+					'label'            => __( 'Visual editor setting of members', 'wp-housekeeper' ),
+					'description'      => __( 'Removes rich_editing = "true" for users whose roles are all member roles. Unlike the defaults above, a missing row is not the same as "true": WordPress then turns the visual editor off for that user. Only enable this if no plugin shows these users a classic editor on the front end (forums, course submissions, etc.).', 'wp-housekeeper' ),
 					'pairs'            => array( 'rich_editing' => 'true' ),
-					'non_editors_only' => true,
+					'members_only'     => true,
 				)
 			),
 			new Usermeta_Values_Rule(
@@ -139,6 +139,47 @@ class Rules {
 			return false;
 		}
 		return (bool) \WPSEO_Options::get( 'disable-author', false ) || (bool) \WPSEO_Options::get( 'noindex-author-wpseo', false );
+	}
+
+	/**
+	 * Roles whose users count as members for the member-only rules.
+	 *
+	 * Default: Subscriber. A user qualifies only if every role they have is
+	 * in this list.
+	 *
+	 * @return string[]
+	 */
+	public static function member_roles() {
+		$settings = get_option( self::SETTINGS_OPTION, array() );
+		$roles    = isset( $settings['member_roles'] ) && is_array( $settings['member_roles'] ) ? $settings['member_roles'] : array( 'subscriber' );
+
+		/**
+		 * Filters the roles whose users count as members.
+		 *
+		 * @param string[] $roles Role names.
+		 */
+		return array_values( array_map( 'strval', (array) apply_filters( 'wp_housekeeper_member_roles', $roles ) ) );
+	}
+
+	/**
+	 * Saves the member roles (unknown role names are dropped).
+	 *
+	 * @param string[] $roles Role names.
+	 */
+	public static function save_member_roles( array $roles ) {
+		$settings = get_option( self::SETTINGS_OPTION, array() );
+		if ( ! is_array( $settings ) ) {
+			$settings = array();
+		}
+		$settings['member_roles'] = array_values(
+			array_filter(
+				array_map( 'strval', $roles ),
+				function ( $role ) {
+					return wp_roles()->is_role( $role );
+				}
+			)
+		);
+		update_option( self::SETTINGS_OPTION, $settings, false );
 	}
 
 	/**

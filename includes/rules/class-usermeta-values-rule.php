@@ -16,10 +16,10 @@ defined( 'ABSPATH' ) || exit;
  * padding), so only rows holding exactly the given value are touched. A null
  * value matches the key whatever its value.
  *
- * With `non_editors_only`, only rows of subscriber-level users are touched:
- * user level 0 and no edit_posts capability (see Rule::non_editors()). Staff
- * rows stay, so no admin screen they use (core or plugin) can look different.
- * Both checks run in PHP: filtering on user level in SQL made MySQL/MariaDB
+ * With `members_only`, only rows of users whose roles are all member roles
+ * (Tools → Housekeeper; default Subscriber) are touched. Staff rows stay, so
+ * no admin screen they use (core or plugin) can look different. The role check
+ * runs in PHP per batch: filtering on roles in SQL would make MySQL/MariaDB
  * abandon the meta_key index.
  *
  *
@@ -36,11 +36,11 @@ class Usermeta_Values_Rule extends Rule {
 	protected $pairs = array();
 
 	/**
-	 * Only touch users who can't edit posts.
+	 * Only touch users whose roles are all member roles.
 	 *
 	 * @var bool
 	 */
-	protected $non_editors_only = false;
+	protected $members_only = false;
 
 	/**
 	 * Optional availability check.
@@ -64,7 +64,7 @@ class Usermeta_Values_Rule extends Rule {
 	 *     @type string        $label            Name.
 	 *     @type string        $description      What it deletes and why it is safe.
 	 *     @type array         $pairs            meta_key => exact meta_value (string), or null for any value.
-	 *     @type bool          $non_editors_only Only subscriber-level users (level 0, no edit_posts). Default false.
+	 *     @type bool          $members_only     Only users whose roles are all member roles. Default false.
 	 *     @type bool          $default_enabled  Default false.
 	 *     @type string        $group            Default 'users'.
 	 *     @type callable|null $available        Returns whether the rule can run here.
@@ -75,13 +75,13 @@ class Usermeta_Values_Rule extends Rule {
 		$this->id               = (string) $args['id'];
 		$this->label            = (string) $args['label'];
 		$this->description      = (string) ( $args['description'] ?? '' );
-		$this->non_editors_only = ! empty( $args['non_editors_only'] );
+		$this->members_only     = ! empty( $args['members_only'] );
 		$this->default_enabled  = ! empty( $args['default_enabled'] );
 		$this->group            = (string) ( $args['group'] ?? 'users' );
 		$this->available        = $args['available'] ?? null;
 		$this->reason           = (string) ( $args['reason'] ?? '' );
 
-		if ( $this->non_editors_only ) {
+		if ( $this->members_only ) {
 			$this->batch_size = 2000;
 		}
 
@@ -144,8 +144,8 @@ class Usermeta_Values_Rule extends Rule {
 		$out['scanned'] = count( $rows );
 
 		$matches = $rows;
-		if ( $rows && $this->non_editors_only ) {
-			$allowed = array_flip( $this->non_editors( wp_list_pluck( $rows, 'user_id' ) ) );
+		if ( $rows && $this->members_only ) {
+			$allowed = array_flip( $this->members( wp_list_pluck( $rows, 'user_id' ) ) );
 			$matches = array_filter(
 				$rows,
 				function ( $row ) use ( $allowed ) {
