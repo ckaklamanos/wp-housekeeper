@@ -158,7 +158,8 @@ class Rules {
 		 *
 		 * @param string[] $roles Role names.
 		 */
-		return array_values( array_map( 'strval', (array) apply_filters( 'wp_housekeeper_member_roles', $roles ) ) );
+		$roles = (array) apply_filters( 'wp_housekeeper_member_roles', $roles );
+		return array_values( array_filter( $roles, 'is_string' ) );
 	}
 
 	/**
@@ -173,9 +174,9 @@ class Rules {
 		}
 		$settings['member_roles'] = array_values(
 			array_filter(
-				array_map( 'strval', $roles ),
+				$roles,
 				function ( $role ) {
-					return wp_roles()->is_role( $role );
+					return is_string( $role ) && wp_roles()->is_role( $role );
 				}
 			)
 		);

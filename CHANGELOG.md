@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.2
+
+- Nothing is deleted by scheduled runs or "Run now" until the settings have been saved once.
+- Member check reads roles exactly like WordPress core: a role key counts whatever its value, only
+  the first capabilities row counts, and a capability granted directly to the user disqualifies.
+- Run lock: per-process token, refreshed after every batch, released only by its owner; a busy
+  lock no longer drops the follow-up run.
+- A database error stops the run (progress kept) instead of marking a rule finished; retried up
+  to five times.
+- The daily event is scheduled on activation (and repaired from the Tools screen), not on every
+  admin request. Saving the form keeps the setting of rules that are currently unavailable.
+- Preview budget 15 s. Role names are no longer lowercased on save; non-string filter values are
+  ignored.
+
 ## 1.0.1
 
 - Member-only rules now go by role: a user qualifies only if all their roles are ticked under

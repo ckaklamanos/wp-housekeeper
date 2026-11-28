@@ -89,6 +89,7 @@ abstract class Rule {
 	 *     @type int   $deleted Rows deleted (0 on a dry run).
 	 *     @type bool  $done    True when the whole table has been processed.
 	 * }
+	 * @throws \RuntimeException On a database error; the run stops and is retried later.
 	 */
 	abstract public function process( $cursor, $dry_run );
 
@@ -130,20 +131,28 @@ abstract class Rule {
 
 		if ( $unknown ) {
 			$allowed = array_flip( $member_roles );
-			$caps    = $wpdb->get_results(
+			$in      = implode( ',', array_map( 'intval', $unknown ) );
+			// Ordered like core's meta cache, so the first row per user is the one core uses.
+			$caps = $wpdb->get_results(
 				$wpdb->prepare(
-					"SELECT user_id, meta_value FROM {$wpdb->usermeta} WHERE meta_key = %s AND user_id IN (" . implode( ',', $unknown ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
+					"SELECT user_id, meta_value FROM {$wpdb->usermeta} WHERE meta_key = %s AND user_id IN ({$in}) ORDER BY umeta_id", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $in holds integers only.
 					$wpdb->get_blog_prefix() . 'capabilities'
 				)
 			);
+			if ( $wpdb->last_error ) {
+				throw new \RuntimeException( esc_html( $wpdb->last_error ) );
+			}
 			foreach ( $unknown as $user_id ) {
 				self::$is_member[ $user_id ] = false;
 			}
+			$seen = array();
 			foreach ( $caps as $row ) {
-				$roles = self::roles_from_caps( $row->meta_value );
-				if ( $roles && ! array_diff_key( array_flip( $roles ), $allowed ) ) {
-					self::$is_member[ (int) $row->user_id ] = true;
+				$user_id = (int) $row->user_id;
+				if ( isset( $seen[ $user_id ] ) ) {
+					continue; // Core reads only the first capabilities row.
 				}
+				$seen[ $user_id ]            = true;
+				self::$is_member[ $user_id ] = self::caps_are_member_only( $row->meta_value, $allowed );
 			}
 		}
 
@@ -158,31 +167,38 @@ abstract class Rule {
 	}
 
 	/**
-	 * Role names in a stored capabilities value (only registered roles count).
+	 * Whether a stored capabilities value makes the user a member.
 	 *
-	 * Users can also have single capabilities granted outside their roles;
-	 * those are ignored here, but a user who has one usually also has a role
-	 * that isn't a member role.
+	 * Mirrors WP_User::get_role_caps(): every key that is a registered role
+	 * counts as a role, whatever its value. The user is a member only if they
+	 * have at least one role, all their roles are member roles, and they have
+	 * no capability granted directly (outside a role).
 	 *
-	 * @param string $value Raw meta_value of {prefix}capabilities.
-	 * @return string[]
+	 * @param string $value   Raw meta_value of {prefix}capabilities.
+	 * @param array  $allowed Member roles as keys.
+	 * @return bool
 	 */
-	public static function roles_from_caps( $value ) {
+	public static function caps_are_member_only( $value, array $allowed ) {
 		if ( ! is_serialized( $value ) ) {
-			return array();
+			return false;
 		}
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged
 		$caps = @unserialize( $value, array( 'allowed_classes' => false ) );
-		if ( ! is_array( $caps ) ) {
-			return array();
+		if ( ! is_array( $caps ) || ! $caps ) {
+			return false;
 		}
-		$roles = array();
+		$has_role = false;
 		foreach ( $caps as $name => $granted ) {
-			if ( $granted && wp_roles()->is_role( $name ) ) {
-				$roles[] = (string) $name;
+			if ( wp_roles()->is_role( $name ) ) {
+				if ( ! isset( $allowed[ $name ] ) ) {
+					return false;
+				}
+				$has_role = true;
+			} elseif ( $granted ) {
+				return false; // A capability granted to this user directly.
 			}
 		}
-		return $roles;
+		return $has_role;
 	}
 
 	/**
